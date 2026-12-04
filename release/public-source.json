@@ -3,6 +3,7 @@
   "files": [
     ".agents/skills/cli-guide/SKILL.md",
     ".agents/skills/cross-layer-drift-sweep/SKILL.md",
+    ".agents/skills/minimax-oauth-accounts/SKILL.md",
     ".agents/skills/retro/SKILL.md",
     ".agents/skills/testing-workflow/SKILL.md",
     ".agents/skills/verify-all-runtime-sinks/SKILL.md",
@@ -1349,6 +1350,7 @@
     "packages/local-runtime-v2/src/service/model-system/resolution/file-api-gateway-auth.ts",
     "packages/local-runtime-v2/src/service/model-system/resolution/local-model-resolver.test.ts",
     "packages/local-runtime-v2/src/service/model-system/resolution/local-model-resolver.ts",
+    "packages/local-runtime-v2/src/service/model-system/resolution/managed-oauth-failover.ts",
     "packages/local-runtime-v2/src/service/model-system/resolution/model-key.ts",
     "packages/local-runtime-v2/src/service/model-system/resolution/model-ref.test.ts",
     "packages/local-runtime-v2/src/service/model-system/resolution/model-ref.ts",

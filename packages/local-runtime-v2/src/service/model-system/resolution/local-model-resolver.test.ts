@@ -8,7 +8,11 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import { streamSimple } from '@earendil-works/pi-ai';
-import { hasThinkingPrefixBinding } from '@mavis/agent-core/pi-turn-runner';
+import {
+  composeStreamFn,
+  hasThinkingPrefixBinding,
+  withLLMRetry,
+} from '@mavis/agent-core/pi-turn-runner';
 
 import { LocalModelResolver } from './local-model-resolver.js';
 import { lookupLocalModelLimits } from '../../../infra/config/model-catalog.js';
@@ -19,6 +23,7 @@ import type {
   LocalCustomProviderConfig,
   LocalModelConfig,
   LocalModelsConfig,
+  ManagedOAuthAccounts,
 } from '../contracts.js';
 import type { LocalRuntimeAuthContext } from '../../../infra/config/auth-context.js';
 import { apiKeyId } from '../byok-keys/key-list.js';
@@ -2000,5 +2005,157 @@ describe('LocalModelResolver call route', () => {
       expect(resolved).not.toHaveProperty('turnPhaseHeader');
       expect(Object.keys(resolved.headers ?? {})).not.toContain('X-Mavis-Turn-Phase');
     }
+  });
+});
+
+describe('MiniMax Token Plan OAuth backups', () => {
+  function sse(events: readonly Record<string, unknown>[]): Response {
+    const body = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+  }
+
+  const messageStart = {
+    type: 'message_start',
+    message: { id: 'test-message', usage: { input_tokens: 1, output_tokens: 0 } },
+  };
+  const textStart = {
+    type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' },
+  };
+  const textDelta = {
+    type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'reply' },
+  };
+  const messageStop = [
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
+    { type: 'message_stop' },
+  ];
+  const limitError = {
+    type: 'error',
+    error: { type: 'insufficient_balance', message: '1008 insufficient balance' },
+  };
+  const success = () => sse([messageStart, textStart, textDelta, ...messageStop]);
+
+  function fixture(
+    response: (token: string) => Response,
+    backupCount: number,
+    baseURL = 'https://agent.minimax.io/mavis/api/v1/llm/v1',
+    cooldowns?: ManagedOAuthAccounts['cooldowns'],
+  ) {
+    const sent: string[] = [];
+    const accounts = Array.from({ length: backupCount }, (_, index) => {
+      const id = `backup-${index + 1}`;
+      return { id, getAccessToken: vi.fn(async () => id) };
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (_request, init) => {
+      const token = new Headers(init?.headers).get('Authorization')?.replace(/^Bearer /u, '') ?? '';
+      if (token) sent.push(token);
+      return response(token);
+    });
+    const auth: { loginEpoch?: string; accessToken: string } = {
+      loginEpoch: 'test-login',
+      accessToken: 'primary',
+    };
+    const resolve = new LocalModelResolver({
+      authContextGetter: () => auth,
+      listManagedOAuthAccounts: async () => ({ backups: accounts, cooldowns }),
+      providerConfig: { minimax: { options: { baseURL, authMode: 'managed-login' } } },
+      fetchImpl,
+    });
+    const request = async () => {
+      const llm = await resolve.resolveModel({
+        sessionId: 'session-model-failover',
+        turnId: 'turn-model-failover',
+        agentConfig: { ...AGENT_CONFIG, model: { provider: 'minimax', model_id: 'MiniMax-M3' } },
+      });
+      const run = withLLMRetry(composeStreamFn(llm), {
+        lifecycle: llm.callLifecycle,
+        policy: { maxRetries: 0 },
+        sessionId: 'session-model-failover',
+        turnId: 'turn-model-failover',
+        scope: 'agent',
+      });
+      const stream = await run(llm.model, { messages: [] }, { apiKey: llm.apiKey });
+      return stream.result();
+    };
+    return { accounts, request, sent, auth };
+  }
+
+  it('tries more accounts than the transport retry budget and skips spent accounts on later calls', async () => {
+    const h = fixture((token) => token === 'backup-12'
+      ? success()
+      : Response.json({ error: { type: 'insufficient_balance', message: '1008 insufficient balance' } }, {
+          status: 402,
+          headers: { 'Retry-After': '300' },
+        }), 13);
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
+    expect(h.sent).toEqual(['primary', ...h.accounts.slice(0, 12).map((account) => account.id)]);
+    expect(h.accounts[12]?.getAccessToken).not.toHaveBeenCalled();
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
+    expect(h.sent.at(-1)).toBe('backup-12');
+    expect(h.sent.filter((token) => token === 'primary')).toHaveLength(1);
+  });
+
+  it('rotates through hundreds of backups and restores their cooldowns in a new resolver', async () => {
+    const stored = new Map<string, number>();
+    const record = vi.fn(async (changes: ReadonlyMap<string, number>) => {
+      for (const [id, until] of changes) stored.set(id, until);
+    });
+    const cooldowns = { read: async () => new Map(stored), record };
+    const response = (token: string) => token === 'backup-500' ? success() : sse([messageStart, limitError]);
+    const h = fixture(response, 500, undefined, cooldowns);
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
+    expect(h.sent).toHaveLength(501);
+    expect(h.sent.at(-1)).toBe('backup-500');
+    expect(stored.size).toBe(500);
+    expect(record).toHaveBeenCalledOnce();
+
+    const restarted = fixture(response, 500, undefined, cooldowns);
+    await expect(restarted.request()).resolves.toMatchObject({ stopReason: 'stop' });
+    expect(restarted.sent).toEqual(['backup-500']);
+    expect(restarted.accounts[498]?.getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('recognizes a quota failure delivered inside a stream before output', async () => {
+    const h = fixture((token) => token === 'primary' ? sse([messageStart, limitError]) : success(), 1);
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
+    expect(h.sent).toEqual(['primary', 'backup-1']);
+  });
+
+  it('supports a stored primary OAuth login without a login epoch', async () => {
+    const h = fixture((token) => token === 'primary' ? sse([messageStart, limitError]) : success(), 1);
+    delete h.auth.loginEpoch;
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'stop' });
+    expect(h.sent).toEqual(['primary', 'backup-1']);
+  });
+
+  it('reports the quota failure once every account has been tried', async () => {
+    const h = fixture(() => sse([messageStart, limitError]), 2);
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'error' });
+    expect(h.sent).toEqual(['primary', 'backup-1', 'backup-2']);
+    await expect(h.request()).rejects.toThrow('credits exhausted or quota reached');
+    expect(h.sent).toHaveLength(3);
+  });
+
+  it('keeps a partial reply on its original account', async () => {
+    const h = fixture(() => sse([messageStart, textStart, textDelta, limitError]), 1);
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'error' });
+    expect(h.sent).toEqual(['primary']);
+    expect(h.accounts[0]?.getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('does not rotate on a short rate limit', async () => {
+    const h = fixture(() => Response.json({
+      error: { type: 'rate_limit_error', message: 'Rate limit exceeded' },
+    }, { status: 429 }), 1);
+    await expect(h.request()).resolves.toMatchObject({ stopReason: 'error' });
+    expect(h.sent).toEqual(['primary']);
+    expect(h.accounts[0]?.getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('keeps backup credentials away from custom hosts', async () => {
+    const h = fixture(() => sse([messageStart, limitError]), 1, 'https://relay.example.test/v1');
+    await expect(h.request()).rejects.toThrow('requires a known managed base_url');
+    expect(h.sent).toEqual([]);
+    expect(h.accounts[0]?.getAccessToken).not.toHaveBeenCalled();
   });
 });

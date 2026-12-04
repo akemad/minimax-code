@@ -876,6 +876,7 @@ async function initializeOwnerRuntime(input: {
         ? { promptConfigKey: options.promptConfigKey }
         : {}),
       capabilityProfile: options.capabilityProfile,
+      listManagedOAuthAccounts: options.listManagedOAuthAccounts,
       systemPromptOverrides: options.systemPromptOverrides,
       getRunawayGuardConfig: options.getRunawayGuardConfig,
       getPromptSuggestionPolicy: options.getPromptSuggestionPolicy,

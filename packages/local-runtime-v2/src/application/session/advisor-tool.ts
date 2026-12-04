@@ -320,6 +320,7 @@ async function requestAdvice(input: {
   const stream = withLLMRetry(composeStreamFn(llm), {
     ...turn,
     scope: 'advisor',
+    ...(llm.managedProvider ? { lifecycle: llm.callLifecycle } : {}),
     ...(usageRecorder ? { usageRecorder } : {}),
   });
   const thinkingLevel = llm.thinkingLevel;

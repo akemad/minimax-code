@@ -243,7 +243,23 @@ export interface LocalModelResolverLogger {
   warn(fields: Readonly<Record<string, unknown>>, message: string): void;
 }
 
+export interface ManagedOAuthAccount {
+  readonly id: string;
+  getAccessToken(): Promise<string | undefined>;
+}
+
+export interface ManagedOAuthAccounts {
+  readonly backups: readonly ManagedOAuthAccount[];
+  readonly cooldowns?: {
+    read(): Promise<ReadonlyMap<string, number>>;
+    record(until: ReadonlyMap<string, number>): Promise<void>;
+  };
+}
+
+export type ListManagedOAuthAccounts = () => Promise<ManagedOAuthAccounts>;
+
 export interface LocalModelResolverOptions {
+  readonly listManagedOAuthAccounts?: ListManagedOAuthAccounts;
   readonly providerConfig?: LocalModelsConfig;
   readonly providerConfigGetter?: () => LocalModelsConfig;
   readonly byokConfigGetter?: () => LocalByokProviderConfig | undefined;

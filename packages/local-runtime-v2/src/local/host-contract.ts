@@ -43,6 +43,7 @@ interface LocalRuntimeSystemPromptOverrides {
 
 /** Product-facing options owned by the Runtime V2 process-local host. */
 interface LocalRuntimeProductHostOptions extends V1LocalRuntimeProductHostOptions {
+  readonly listManagedOAuthAccounts?: import('../service/model-system/contracts.js').ListManagedOAuthAccounts;
   /** Best-effort DB upgrade observations; never awaited by startup. */
   onDatabaseMigration?: (event: DatabaseMigrationObservation) => undefined;
   configSource?: 'default' | 'explicit';
@@ -73,6 +74,7 @@ interface LocalRuntimeProductHostOptions extends V1LocalRuntimeProductHostOption
 
 /** Runtime V2 host options after process-local compatibility wiring. */
 interface CreateLocalRuntimeHostOptions extends V1CreateLocalRuntimeHostOptions {
+  readonly listManagedOAuthAccounts?: LocalRuntimeProductHostOptions['listManagedOAuthAccounts'];
   /** Owned process-local user entrypoint; never read from config or an HTTP request. */
   readonly cliPtcEntrypoint?: "interactive" | "exec";
   /** Best-effort DB upgrade observations; never awaited by startup. */

@@ -63,8 +63,9 @@ export interface RunTuiCliDependencies {
     region?: MavisRegion,
     openBrowser?: boolean,
     lane?: string,
+    account?: string,
   ) => Promise<string>;
-  readonly runLogout?: (region?: MavisRegion) => Promise<string>;
+  readonly runLogout?: (region?: MavisRegion, account?: string) => Promise<string>;
   readonly runUpdate?: (version: string) => Promise<void>;
   readonly runProvider?: (
     request: McodeProviderCliRequest,
@@ -166,14 +167,29 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
           : runAcp(MINIMAX_CODE_VERSION, lane));
         completedCommandExitMode = 'natural';
       },
-      runLogin: async (region, openBrowser, lane) => {
+      runLogin: async (region, openBrowser, lane, account) => {
         const runLogin = dependencies.runLogin ?? defaultRunLogin;
-        processRef.stdout.write(`${await runLogin(region, openBrowser, lane)}\n`);
+        const message = account === undefined
+          ? await runLogin(region, openBrowser, lane)
+          : await runLogin(region, openBrowser, lane, account);
+        processRef.stdout.write(`${message}\n`);
         completedCommandExitMode = 'natural';
       },
-      runLogout: async (region) => {
+      runLoginBatch: async (accountsFile, region, openBrowser) => {
+        const { runTuiLoginBatch } = await import('./auth-command.js');
+        const message = await runTuiLoginBatch(accountsFile, { region, openBrowser });
+        processRef.stdout.write(`${message}\n`);
+        completedCommandExitMode = 'natural';
+      },
+      runLogout: async (region, account) => {
         const runLogout = dependencies.runLogout ?? defaultRunLogout;
-        processRef.stdout.write(`${await runLogout(region)}\n`);
+        const message = account === undefined ? await runLogout(region) : await runLogout(region, account);
+        processRef.stdout.write(`${message}\n`);
+        completedCommandExitMode = 'natural';
+      },
+      runAccounts: async (region) => {
+        const { runTuiAccounts } = await import('./auth-command.js');
+        processRef.stdout.write(`${await runTuiAccounts({ region })}\n`);
         completedCommandExitMode = 'natural';
       },
       runUpdate: async () => {
@@ -316,14 +332,15 @@ async function defaultRunLogin(
   region?: MavisRegion,
   openBrowser = true,
   lane?: string,
+  account?: string,
 ): Promise<string> {
   const { runTuiLogin } = await import('./auth-command.js');
-  return runTuiLogin({ region, openBrowser, lane });
+  return runTuiLogin({ region, openBrowser, lane, account });
 }
 
-async function defaultRunLogout(region?: MavisRegion): Promise<string> {
+async function defaultRunLogout(region?: MavisRegion, account?: string): Promise<string> {
   const { runTuiLogout } = await import('./auth-command.js');
-  return runTuiLogout({ region });
+  return runTuiLogout({ region, account });
 }
 
 async function defaultRunUpdate(version: string): Promise<void> {

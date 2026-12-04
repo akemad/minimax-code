@@ -12,6 +12,7 @@ export interface LLMCallFailure {
   readonly thrown?: unknown;
   readonly final?: AssistantMessage;
   readonly response?: ProviderResponse;
+  readonly errorKind?: LLMMetricErrorKind;
 }
 
 export interface LLMCallRetryDecision {
@@ -20,6 +21,8 @@ export interface LLMCallRetryDecision {
   /** The first retried failure's own classification; not only the strict retry allowlist. */
   readonly retryReason?: LLMMetricErrorKind;
   readonly retryAfterMs?: number;
+  /** Retry on an unused credential. The lease bounds this by its account list. */
+  readonly credentialFailover?: true;
 }
 
 export type MaybePromise<T> = T | Promise<T>;

@@ -319,6 +319,7 @@ export interface CreateRuntimeServicesOptions
   readonly forkWorktree?: ForkWorktreePort;
   readonly dataDir: string;
   readonly configSource?: "default" | "explicit";
+  readonly listManagedOAuthAccounts?: import("./service/model-system/contracts.js").ListManagedOAuthAccounts;
   readonly nowMs?: () => number;
   readonly recoverPersistedState?: boolean;
   /** Composition owner mode; CLI omits Electron-only capabilities. */

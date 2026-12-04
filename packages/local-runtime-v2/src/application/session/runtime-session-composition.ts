@@ -83,6 +83,7 @@ export interface RuntimeSessionCompositionInput {
     ProductionAgentProductCapabilities['inputPreparation']['agentReferenceProjection']
   >;
   readonly modelConfig: ModelSystemConfigPort;
+  readonly listManagedOAuthAccounts?: import('../../service/model-system/contracts.js').ListManagedOAuthAccounts;
   readonly refreshOfficialModels?: () => Promise<void>;
   readonly safety: ContentSafetyService;
   readonly logger: PluginServiceLogger;
@@ -151,7 +152,12 @@ export function createProductionSessionComposition(
   });
   const modelSystem = initializeModelSystem({
     config: input.modelConfig,
-    resolverOptions: product.preparation.modelResolver,
+    resolverOptions: {
+      ...product.preparation.modelResolver,
+      ...(input.listManagedOAuthAccounts
+        ? { listManagedOAuthAccounts: input.listManagedOAuthAccounts }
+        : {}),
+    },
     ...(product.fileApi?.fetchImpl ? { fetchImpl: product.fileApi.fetchImpl } : {}),
     ...(tuiProductPolicy ? { implicitCustomProviderThinking: true } : {}),
   });

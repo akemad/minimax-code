@@ -94,6 +94,27 @@ To locate data safely:
 
 For tests, explicitly set `MINIMAX_DATA_DIR` to a temporary directory to keep normal sessions separate. Use `$env:MINIMAX_DATA_DIR = 'C:\path\to\test-profile'` in PowerShell or `export MINIMAX_DATA_DIR=/path/to/test-profile` in a POSIX shell.
 
+### Back up MiniMax Token Plan with additional OAuth accounts
+
+Sign in to your primary account as usual. Add a backup with a short name and open the device authorization link in a browser session signed in to that account. Repeat the command with a different name for each backup.
+
+```bash
+mcode login --account backup-01 --no-browser
+mcode login --account backup-02 --no-browser
+mcode accounts
+mcode logout --account backup-01
+```
+
+For hundreds of accounts, put one backup name per line in `accounts.txt` and run:
+
+```bash
+mcode login --accounts-file accounts.txt --no-browser
+```
+
+The file contains local names such as `backup-001` and `backup-002`. The command walks the list in file order and shows a device authorization link for each account that needs approval. Open each link in a browser session signed in to the intended MiniMax account. If the batch is interrupted, run the same command to continue. Completed authorizations are reused.
+
+Use the same profile and region for the primary account and its backups. The primary account is tried first, then backups in alphabetical order. If MiniMax rejects a model request for exhausted credits or quota before it starts producing output, the CLI tries the next available account. The profile saves quota reset times so subsequent processes can skip exhausted accounts. The primary login supplies the identity for account settings and other MiniMax services. Signing out of the primary account ends model access until you sign in again. Use `mcode logout --account <name>` to remove a backup's authorization.
+
 ## macOS terminal shortcuts: Ghostty Option+M
 
 In the composer, `Alt+M` (`Option+M` on macOS) cycles permission modes through Ask, Auto, and Full access. Its binding ID is `composer.cycle-permission`. `Shift+Tab` toggles **Plan mode**, a separate setting. You can also use `/permission` to choose a permission mode and `/permission status` to inspect it without an Option shortcut.

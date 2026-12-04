@@ -511,6 +511,7 @@ export class AgentHostCompactionExecutor<
         sessionId: input.lease.sessionId,
         turnId: input.lease.turnId,
         scope: 'compaction',
+        ...(preparation.llm.managedProvider ? { lifecycle: preparation.llm.callLifecycle } : {}),
         onCallSettled: (event) =>
           recordPiLLMCallMetrics(compactionDependencies.metricsClient, 'compact', event),
       });
