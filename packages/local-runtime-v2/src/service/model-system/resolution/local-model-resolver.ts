@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   DEFAULT_LOCAL_PI_API,
   lookupLocalModelLimits,
@@ -76,6 +78,7 @@ import { createByokKeyLifecycle } from '../byok-keys/key-lifecycle.js';
 import { sharedByokKeyPool } from '../byok-keys/key-pool.js';
 import { resolveLocalRequestBodyBytes } from './file-api-capabilities.js';
 import { resolveLocalFileApiGatewayAuth } from './file-api-gateway-auth.js';
+import { ManagedOAuthFailover } from './managed-oauth-failover.js';
 /** Strips trailing `char` repeats in linear time (no backtracking regex). */
 function trimTrailingChar(value: string, char: string): string {
   let end = value.length;
@@ -139,6 +142,7 @@ interface FinishResolveInput extends ModelIdentity {
 
 export class LocalModelResolver implements LocalModelResolverLike {
   private readonly defaultApi: Api;
+  private readonly managedOAuthFailover = new ManagedOAuthFailover();
 
   constructor(private readonly options: LocalModelResolverOptions = {}) {
     this.defaultApi = options.defaultApi ?? DEFAULT_LOCAL_PI_API;
@@ -240,7 +244,7 @@ export class LocalModelResolver implements LocalModelResolverLike {
     const baseUrl = credentials.baseUrl ?? (openAiCodex ? limits.baseUrl : undefined);
     const usable = requireUsableCredentials(provider, apiKey, baseUrl, credentials);
     this.logRoute(provider, modelId, providerRouteForAuthMode(credentials.authMode));
-    return this.finishResolve({
+    const resolved = this.finishResolve({
       sessionId: input.sessionId,
       turnId: input.turnId,
       agentConfig: input.agentConfig,
@@ -258,6 +262,33 @@ export class LocalModelResolver implements LocalModelResolverLike {
       ...(authContext ? { authContext } : {}),
       ...(routingContext ? { routingContext } : {}),
     });
+    if (
+      provider !== MANAGED_MINIMAX_PROVIDER_ID ||
+      credentials.authMode !== 'managed-login' ||
+      !credentials.managedBaseURL ||
+      !authContext?.accessToken
+    ) {
+      return resolved;
+    }
+    const accounts = await this.options.listManagedOAuthAccounts?.().catch(() => undefined);
+    if (!accounts?.backups.length) return resolved;
+    const { loginEpoch, accessToken } = authContext;
+    // Older OAuth profiles have no login epoch until their first token refresh.
+    const primaryId = loginEpoch ?? createHash('sha256').update(accessToken).digest('hex');
+    const callLifecycle = this.managedOAuthFailover.lifecycle({
+      accounts,
+      primaryId,
+      isCurrentLogin: () => {
+        const current = this.options.authContextGetter?.();
+        if (!current?.accessToken || current.authState === 'logged_out') return false;
+        return loginEpoch
+          ? current.loginEpoch === loginEpoch
+          : !current.loginEpoch && current.accessToken === accessToken;
+      },
+      origin: new URL(resolved.model.baseUrl).origin,
+      fetch: this.options.fetchImpl ?? fetch,
+    });
+    return { ...resolved, callLifecycle };
   }
 
   private finishResolve(input: FinishResolveInput): LocalResolvedModelConfig {

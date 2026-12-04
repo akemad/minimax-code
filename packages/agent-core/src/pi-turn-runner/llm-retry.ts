@@ -749,6 +749,7 @@ function createRetryLoop(
             : await lease?.classifyFailure?.({
                 ...(failure.thrown !== undefined ? { thrown: failure.thrown } : {}),
                 ...(failure.final !== undefined ? { final: failure.final } : {}),
+                errorKind: toLLMMetricErrorKind(failure.normalized.facts),
                 ...(failure.response !== undefined ? { response: failure.response } : {}),
               });
         const ownDecision: LLMCallRetryDecision = {
@@ -850,15 +851,18 @@ function createRetryLoop(
           );
           budget.arm(retryDeadlineAt);
         }
-        const delayMs = Math.max(
-          retryDelayMs(
-            decision.retryAfterMs ?? failure.retryAfterMs,
-            retriesUsed + 1,
-            policy,
-            random,
-          ),
-          failure.cooldownMs ?? 0,
-        );
+        const credentialFailover = decision.kind === 'retry' && decision.credentialFailover;
+        const delayMs = credentialFailover
+          ? 0
+          : Math.max(
+              retryDelayMs(
+                decision.retryAfterMs ?? failure.retryAfterMs,
+                retriesUsed + 1,
+                policy,
+                random,
+              ),
+              failure.cooldownMs ?? 0,
+            );
         const expired =
           retryDeadlineAt !== undefined
             ? Date.now() + delayMs >= retryDeadlineAt
@@ -869,7 +873,7 @@ function createRetryLoop(
           isAbortFailure(failure) ||
           decision.kind === 'terminal' ||
           cannotRecover ||
-          retriesUsed >= policy.maxRetries ||
+          (!credentialFailover && retriesUsed >= policy.maxRetries) ||
           expired
         ) {
           // An empty reply handed over as it came ends the call with that reply, not a failure.
@@ -901,7 +905,7 @@ function createRetryLoop(
         if (retryDeadlineAt !== undefined && Date.now() + delayMs >= retryDeadlineAt)
           throw retryTimeout();
         state.retryTriggered = true;
-        retriesUsed += 1;
+        if (!credentialFailover) retriesUsed += 1;
         if (owned?.kind === 'llm_empty_response') emptyRetries += 1;
         if (owned?.kind === 'llm_reply_loop') loopRetries += 1;
         // Credential recovery has no transport retry reason; never inherit BYOK's network fallback.

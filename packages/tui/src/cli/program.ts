@@ -50,8 +50,10 @@ export interface CreateTuiProgramOptions {
     lane?: string,
   ) => Promise<void>;
   runAcp?: (lane?: string, systemPromptOverrides?: SystemPromptOverrides) => Promise<void>;
-  runLogin: (region?: MavisRegion, openBrowser?: boolean, lane?: string) => Promise<void>;
-  runLogout: (region?: MavisRegion) => Promise<void>;
+  runLogin: (region?: MavisRegion, openBrowser?: boolean, lane?: string, account?: string) => Promise<void>;
+  runLoginBatch?: (accountsFile: string, region?: MavisRegion, openBrowser?: boolean) => Promise<void>;
+  runLogout: (region?: MavisRegion, account?: string) => Promise<void>;
+  runAccounts?: (region?: MavisRegion) => Promise<void>;
   runUpdate: () => Promise<void>;
   runProvider?: (request: McodeProviderCliRequest, lane?: string) => Promise<void>;
   runPlugin?: (request: McodePluginCliRequest, lane?: string) => Promise<void>;
@@ -169,19 +171,44 @@ export function createTuiProgram(options: CreateTuiProgramOptions): Command {
     .description('Sign in to use MiniMax Code Agent features')
     .option('--region <region>', 'account region: cn or global', parseLoginRegion)
     .option('--no-browser', 'print the authorization URL without opening a browser')
+    .option('--account <name>', 'add a named OAuth backup for the MiniMax Token Plan')
+    .option('--accounts-file <path>', 'authorize OAuth backups from a file of names, one per line')
     .allowExcessArguments(false)
-    .action((commandOptions: { region?: MavisRegion; browser?: boolean }) =>
-      activeLane
-        ? options.runLogin(commandOptions.region, commandOptions.browser !== false, activeLane)
-        : options.runLogin(commandOptions.region, commandOptions.browser !== false),
-    );
+    .action((commandOptions: {
+      region?: MavisRegion;
+      browser?: boolean;
+      account?: string;
+      accountsFile?: string;
+    }) => {
+      const { region, browser, account, accountsFile } = commandOptions;
+      if (accountsFile !== undefined) {
+        if (account !== undefined) throw new Error('Use either --account or --accounts-file.');
+        return options.runLoginBatch?.(accountsFile, region, browser !== false);
+      }
+      if (account !== undefined) return options.runLogin(region, browser !== false, activeLane, account);
+      return activeLane
+        ? options.runLogin(region, browser !== false, activeLane)
+        : options.runLogin(region, browser !== false);
+    });
 
   program
     .command('logout')
     .description('Sign out of the MiniMax account used by this CLI')
     .option('--region <region>', 'account region: cn or global', parseLoginRegion)
+    .option('--account <name>', 'sign out of a named MiniMax OAuth backup')
     .allowExcessArguments(false)
-    .action((commandOptions: { region?: MavisRegion }) => options.runLogout(commandOptions.region));
+    .action((commandOptions: { region?: MavisRegion; account?: string }) =>
+      commandOptions.account !== undefined
+        ? options.runLogout(commandOptions.region, commandOptions.account)
+        : options.runLogout(commandOptions.region),
+    );
+
+  program
+    .command('accounts')
+    .description('List MiniMax OAuth backups in this profile')
+    .option('--region <region>', 'account region: cn or global', parseLoginRegion)
+    .allowExcessArguments(false)
+    .action((commandOptions: { region?: MavisRegion }) => options.runAccounts?.(commandOptions.region));
 
   program
     .command('update')

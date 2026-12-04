@@ -14,7 +14,11 @@ import {
   type RequestMediaExtensionOptions,
   type ToolOutputArtifactInput,
 } from '@mavis/agent-extension';
-import type { LLMRetryOptions } from '@mavis/agent-core/pi-turn-runner';
+import {
+  composeStreamFn,
+  withLLMRetry,
+  type LLMRetryOptions,
+} from '@mavis/agent-core/pi-turn-runner';
 import { describeLocalBrowserToolInput } from '@mavis/agent-tools/desktop';
 import type { IAgentConfig } from '@mavis/protocol';
 import type { GlobalEventInput } from '@mavis/shared/global-events';
@@ -289,7 +293,15 @@ export function createProductionSessionTitleModel<
     },
     resolveModel: async (input) => {
       const resolved = await preparation.resolveModel(input);
-      const resolvedStream = resolved.streamFn;
+      const resolvedStream = resolved.managedProvider && resolved.callLifecycle
+        ? withLLMRetry(composeStreamFn(resolved), {
+            sessionId: input.sessionId,
+            turnId: input.turnId,
+            scope: 'title',
+            policy: { maxRetries: 0 },
+            lifecycle: resolved.callLifecycle,
+          })
+        : resolved.streamFn;
       return {
         model: resolved.model,
         ...(resolved.apiKey ? { apiKey: resolved.apiKey } : {}),
@@ -330,7 +342,15 @@ export function createProductionRootArchiveTitleModel<
     },
     resolveModel: async (input) => {
       const resolved = await preparation.resolveModel(input);
-      const resolvedStream = resolved.streamFn;
+      const resolvedStream = resolved.managedProvider && resolved.callLifecycle
+        ? withLLMRetry(composeStreamFn(resolved), {
+            sessionId: input.sessionId,
+            turnId: input.turnId,
+            scope: 'archive-title',
+            policy: { maxRetries: 0 },
+            lifecycle: resolved.callLifecycle,
+          })
+        : resolved.streamFn;
       return {
         model: resolved.model,
         ...(resolved.apiKey ? { apiKey: resolved.apiKey } : {}),

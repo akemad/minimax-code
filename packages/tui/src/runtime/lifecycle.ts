@@ -68,7 +68,7 @@ import {
 import { TuiDailyCheckinApplication } from '../checkin/application.js';
 import type { TuiPermissionMode } from '../application/permission-mode.js';
 import { TuiDailyCheckinHttpGateway } from '../checkin/http-gateway.js';
-import { createMcodeSharedAuthSession } from './auth-session.js';
+import { createMcodeSharedAuthSession, loadMcodeManagedOAuthAccounts } from './auth-session.js';
 import type { McodeContextMode } from '@mavis/protocol/local';
 import { resolveTuiManagedBackendLane } from '../cli/environment.js';
 import {
@@ -472,6 +472,9 @@ export async function createTuiRuntime(
     },
     configSource: dependencies.configSource,
     authContextGetter,
+    ...(useSharedOAuth
+      ? { listManagedOAuthAccounts: () => loadMcodeManagedOAuthAccounts({ dataDir: options.dataDir, ...authScope }) }
+      : {}),
     ...(routingContext ? { routingContextGetter: () => routingContext } : {}),
     authContextInvalidator: async (rejectedAccessToken, loginEpoch) => {
       if (!useSharedOAuth) {
